@@ -1,0 +1,1373 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>海战棋 · 击沉舰队 / Battleship · Sink the Fleet</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+*{box-sizing:border-box;}
+html,body{height:100%;}
+body{
+  margin:0;
+  font-family:system-ui,-apple-system,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:#050d16;
+  background-image:radial-gradient(circle at 50% -10%, #14395c 0%, #071320 55%, #04090f 100%);
+  color:#dbe9f5;
+  min-height:100dvh;
+  display:flex;
+  justify-content:center;
+  align-items:flex-start;
+  padding:12px;
+  padding-top:56px;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+  overflow-y:auto;
+}
+#app{width:100%;max-width:1120px;margin-top:auto;margin-bottom:auto;}
+
+.screen{display:none;flex-direction:column;align-items:center;gap:16px;width:100%;}
+.screen.active{display:flex;}
+
+h1{font-size:clamp(22px,4vw,34px);margin:0;letter-spacing:3px;font-weight:800;
+  background:linear-gradient(180deg,#a9dcff,#4a90c2);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  user-select:none;}
+.sub{color:#7fa8c9;font-size:14px;margin:0;user-select:none;}
+
+.btn{
+  border:1px solid #2a5c88;
+  background:linear-gradient(180deg,#1b3d5c,#12293d);
+  color:#cfe6f7;padding:10px 18px;border-radius:10px;font-size:15px;
+  cursor:pointer;transition:.15s;font-family:inherit;
+  touch-action:manipulation;
+  -webkit-appearance:none;appearance:none;
+  user-select:none;
+  position:relative;
+  z-index:1;
+}
+.btn:active:not(:disabled){transform:translateY(1px);background:linear-gradient(180deg,#245073,#173450);}
+.btn:disabled{opacity:.35;cursor:not-allowed;}
+.btn.primary{border-color:#3fa9f5;background:linear-gradient(180deg,#2b7fc0,#1b5f96);color:#fff;}
+.btn.big{padding:16px 28px;font-size:17px;min-width:210px;}
+
+@media (hover: hover) and (pointer: fine){
+  .btn:hover:not(:disabled){border-color:#4a9ad4;background:linear-gradient(180deg,#245073,#173450);}
+  .btn.primary:hover:not(:disabled){background:linear-gradient(180deg,#3a92d8,#216eab);}
+  .cell:hover{background:#1c4a72;}
+  .ship-item:hover{border-color:#3a7fae;}
+}
+
+/* 语言按钮：抬高 z-index，放大点击热区 */
+#btnLang{
+  position:fixed;
+  top:10px;right:10px;
+  z-index:9999;
+  padding:10px 18px;
+  font-size:14px;
+  min-width:64px;
+  min-height:40px;
+}
+
+.menu-btns{display:flex;flex-direction:column;gap:12px;margin-top:10px;}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:center;}
+.row.hidden,.panel.hidden{display:none;}
+.panel{display:flex;flex-direction:column;gap:12px;align-items:center;
+  border:1px solid #1d4670;border-radius:12px;padding:16px 20px;background:rgba(15,36,56,.6);}
+.panel-title{font-size:13px;color:#7fa8c9;letter-spacing:1px;user-select:none;}
+#roomInput{
+  background:#0b1c2b;border:1px solid #2a5c88;color:#cfe6f7;
+  padding:10px 14px;border-radius:10px;font-size:15px;width:140px;
+  font-family:inherit;letter-spacing:2px;text-align:center;
+  -webkit-appearance:none;appearance:none;
+}
+#roomInput:focus{outline:none;border-color:#3fa9f5;}
+#hostInfo{font-size:14px;color:#8fc4e8;text-align:center;line-height:1.7;}
+#hostInfo b{color:#ffd479;font-size:20px;letter-spacing:3px;}
+
+/* ---------- 棋盘 ---------- */
+.board{
+  display:grid;
+  grid-template-columns:repeat(15,1fr);
+  grid-template-rows:repeat(15,1fr);
+  gap:1px;
+  background:#0a1e31;
+  padding:4px;
+  border:1px solid #1d4670;
+  border-radius:8px;
+  aspect-ratio:1/1;
+  width:100%;
+  max-width:520px;
+  touch-action:manipulation;
+  user-select:none;
+}
+.cell{
+  background:#12304d;
+  border-radius:2px;
+  cursor:pointer;
+  transition:background .08s;
+  touch-action:manipulation;
+}
+.cell.ship{background:#4a90c2;}
+.cell.ship.sc0{background:#4a90c2;}
+.cell.ship.sc1{background:#3fa89a;}
+.cell.ship.sc2{background:#8f7dd6;}
+.cell.ship.sc3{background:#c9a227;}
+.cell.ship.sc4{background:#d1746a;}
+.cell.hit{background:#e0453f !important;box-shadow:inset 0 0 7px rgba(0,0,0,.5);}
+.cell.miss{background:#dfe8f0 !important;}
+.cell.pv-ok{background:rgba(88,214,141,.65) !important;}
+.cell.pv-bad{background:rgba(231,76,60,.7) !important;}
+
+/* ---------- 布阵 ---------- */
+.place-top{text-align:center;}
+.hint{font-size:13px;color:#7fa8c9;margin-top:6px;user-select:none;}
+.place-main{display:flex;gap:16px;width:100%;align-items:flex-start;justify-content:center;flex-wrap:wrap;}
+.ship-list{display:flex;flex-direction:column;gap:8px;min-width:190px;flex:0 0 auto;}
+.ship-item{
+  display:flex;align-items:center;gap:10px;
+  padding:10px 12px;border:1px solid #1d4670;border-radius:8px;
+  background:#0f2438;cursor:pointer;font-size:14px;transition:.15s;
+  touch-action:manipulation;
+  user-select:none;
+}
+.ship-item.sel{border-color:#3fa9f5;background:#14354f;box-shadow:inset 0 0 0 1px #3fa9f5;}
+.ship-item.done{opacity:.6;}
+.si-name{flex:1;white-space:nowrap;}
+.si-size{color:#7fa8c9;font-size:12px;}
+.si-x{color:#e07a7a;font-weight:bold;padding:0 4px;}
+.board-holder{flex:1 1 320px;max-width:520px;width:100%;}
+.place-btns{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;}
+
+/* ---------- 战斗 ---------- */
+.banner{
+  font-size:16px;padding:10px 22px;border-radius:12px;
+  border:1px solid #1d4670;background:rgba(15,36,56,.75);
+  text-align:center;min-width:260px;user-select:none;
+}
+.banner b{color:#ffd479;}
+.banner.hot{border-color:#3fa9f5;box-shadow:0 0 18px rgba(63,169,245,.3);}
+.battle-main{display:flex;gap:18px;width:100%;justify-content:center;flex-wrap:wrap;}
+.board-panel{flex:1 1 300px;max-width:520px;width:100%;display:flex;flex-direction:column;gap:8px;}
+.panel-title{font-size:13px;color:#7fa8c9;letter-spacing:2px;text-align:center;user-select:none;}
+.action-bar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:center;min-height:44px;}
+.bar-label{font-size:14px;color:#9dc4e0;user-select:none;}
+.kbtn{min-width:64px;}
+.battle-btns{display:flex;gap:10px;}
+
+.cover{
+  position:fixed;inset:0;background:#04090f;z-index:99;
+  display:none;align-items:center;justify-content:center;flex-direction:column;gap:18px;
+  font-size:20px;text-align:center;padding:24px;
+}
+.cover.active{display:flex;}
+.cover small{color:#7fa8c9;font-size:14px;display:block;margin-top:8px;}
+
+@media(max-width:520px){
+  body{padding-top:52px;}
+  .board{max-width:100%;}
+  .ship-list{flex-direction:row;flex-wrap:wrap;min-width:0;justify-content:center;}
+  .ship-item{font-size:12px;padding:8px 10px;}
+  .btn.big{min-width:170px;padding:14px 20px;font-size:16px;}
+  #btnLang{top:6px;right:6px;padding:9px 14px;font-size:13px;min-width:56px;min-height:38px;}
+}
+</style>
+</head>
+<body>
+
+<button id="btnLang" class="btn" type="button">EN</button>
+
+<div id="app">
+
+  <!-- ========== 菜单 ========== -->
+  <div id="screen-menu" class="screen active">
+    <h1 id="menuTitle" data-i18n="appTitle">海战棋 · 击沉舰队</h1>
+    <p class="sub" data-i18n="appSub">15×15 战场 · 五艘军舰 · 轮流齐射</p>
+
+    <div class="menu-btns">
+      <button class="btn big" type="button" id="btnAI" data-i18n="btnAI">人机对战</button>
+      <button class="btn big" type="button" id="btnHot" data-i18n="btnHot">双人同屏</button>
+      <button class="btn big" type="button" id="btnNet" data-i18n="btnNet">联机对战</button>
+    </div>
+
+    <div class="panel hidden" id="panelAI">
+      <div class="panel-title" data-i18n="diffTitle">选择难度</div>
+      <div class="row">
+        <button class="btn" type="button" data-diff="easy" data-i18n="diffEasy">简单</button>
+        <button class="btn" type="button" data-diff="medium" data-i18n="diffMedium">中等</button>
+        <button class="btn" type="button" data-diff="hard" data-i18n="diffHard">困难</button>
+      </div>
+    </div>
+
+    <div class="panel hidden" id="panelNet">
+      <div class="row">
+        <button class="btn primary" type="button" id="btnHost" data-i18n="btnHost">创建房间</button>
+      </div>
+      <div class="row">
+        <input id="roomInput" placeholder="房间号" data-i18n-placeholder="roomPlaceholder" maxlength="6" autocomplete="off">
+        <button class="btn" type="button" id="btnJoin" data-i18n="btnJoin">加入房间</button>
+      </div>
+      <div id="hostInfo"></div>
+    </div>
+  </div>
+
+  <!-- ========== 布阵 ========== -->
+  <div id="screen-place" class="screen">
+    <div class="place-top">
+      <h1 id="placeTitle">部署舰队</h1>
+      <div class="hint" data-i18n="placeHint">点选左侧军舰 → 在海图上点击放置 · 右键或按 R 旋转</div>
+    </div>
+    <div class="place-main">
+      <div class="ship-list" id="shipList"></div>
+      <div class="board-holder"><div class="board" id="placeBoard"></div></div>
+    </div>
+    <div class="place-btns">
+      <button class="btn" type="button" id="btnRotate" data-i18n="btnRotate">旋转 (R)</button>
+      <button class="btn" type="button" id="btnRandom" data-i18n="btnRandom">随机布置</button>
+      <button class="btn" type="button" id="btnClear" data-i18n="btnClear">清空</button>
+      <button class="btn primary" type="button" id="btnStartPlace" data-i18n="btnStart" disabled>开始战斗</button>
+    </div>
+  </div>
+
+  <!-- ========== 战斗 ========== -->
+  <div id="screen-battle" class="screen">
+    <div class="banner" id="turnBanner">准备中…</div>
+    <div class="battle-main">
+      <div class="board-panel">
+        <div class="panel-title" id="leftTitle">我方海域</div>
+        <div class="board" id="boardLeft"></div>
+      </div>
+      <div class="board-panel">
+        <div class="panel-title" id="rightTitle">敌方海域</div>
+        <div class="board" id="boardRight"></div>
+      </div>
+    </div>
+    <div class="action-bar" id="actionBar"></div>
+    <div class="battle-btns">
+      <button class="btn" type="button" id="btnCover" data-i18n="coverBtn">🙈 遮挡屏幕</button>
+    </div>
+  </div>
+
+  <!-- ========== 结算 ========== -->
+  <div id="screen-over" class="screen">
+    <h1 id="overTitle">胜利！</h1>
+    <p class="sub" id="overSub"></p>
+    <button class="btn primary big" type="button" id="btnPlayAgain" data-i18n="playAgain">再来一局</button>
+  </div>
+
+  <div class="cover" id="cover"></div>
+</div>
+
+<script>
+document.addEventListener('touchstart', () => {}, { passive: true });
+
+/* =========================================================
+   多语言
+   ========================================================= */
+let LANG = 'zh';
+try { LANG = localStorage.getItem('bs_lang') || 'zh'; } catch(e) {}
+
+const DICT = {
+  zh: {
+    appTitle: '海战棋 · 击沉舰队',
+    appSub: '15×15 战场 · 五艘军舰 · 轮流齐射',
+    btnAI: '人机对战',
+    btnHot: '双人同屏',
+    btnNet: '联机对战',
+    diffTitle: '选择难度',
+    diffEasy: '简单',
+    diffMedium: '中等',
+    diffHard: '困难',
+    btnHost: '创建房间',
+    btnJoin: '加入房间',
+    roomPlaceholder: '房间号',
+    placeTitle: '部署舰队',
+    placeTitleP1: '玩家 1 部署舰队',
+    placeTitleP2: '玩家 2 部署舰队',
+    placeTitleYou: '部署你的舰队',
+    placeHint: '点选左侧军舰 → 在海图上点击放置 · 右键或按 R 旋转',
+    btnRotate: '旋转 (R)',
+    btnRandom: '随机布置',
+    btnClear: '清空',
+    btnStart: '开始战斗',
+    btnWaiting: '等待对手…',
+    leftYour: '我方海域',
+    rightEnemy: '敌方海域',
+    coverBtn: '🙈 遮挡屏幕',
+    salvoLabel: '本回合齐射数量：',
+    oppChoosing: '对手正在决定齐射数量…',
+    oppShooting: '对手正在射击…',
+    imReady: '我准备好了',
+    passToP2: '请把设备交给 <b>玩家 2</b>',
+    screenCovered: '屏幕已遮挡<small>点击下方按钮继续</small>',
+    overWin: '胜利！',
+    overWinSub: '你击沉了对手全部五艘军舰',
+    overLose: '舰队覆灭…',
+    overLoseSub: '你的五艘军舰已全部被击沉',
+    playAgain: '再来一局',
+    hotWinSuffix: ' 胜利！',
+    hotWinSub: '对方五艘军舰全部被击沉'
+  },
+  en: {
+    appTitle: 'Battleship · Sink the Fleet',
+    appSub: '15×15 Ocean · 5 Ships · Alternating Salvos',
+    btnAI: 'VS Computer',
+    btnHot: '2 Players (Hotseat)',
+    btnNet: 'Online Match',
+    diffTitle: 'Difficulty',
+    diffEasy: 'Easy',
+    diffMedium: 'Medium',
+    diffHard: 'Hard',
+    btnHost: 'Host Room',
+    btnJoin: 'Join Room',
+    roomPlaceholder: 'Room code',
+    placeTitle: 'Deploy Fleet',
+    placeTitleP1: 'Player 1 — Deploy Fleet',
+    placeTitleP2: 'Player 2 — Deploy Fleet',
+    placeTitleYou: 'Deploy Your Fleet',
+    placeHint: 'Select a ship on the left → click the sea to place · Right-click or press R to rotate',
+    btnRotate: 'Rotate (R)',
+    btnRandom: 'Random',
+    btnClear: 'Clear',
+    btnStart: 'Start Battle',
+    btnWaiting: 'Waiting for opponent…',
+    leftYour: 'Your Fleet',
+    rightEnemy: 'Enemy Waters',
+    coverBtn: '🙈 Cover Screen',
+    salvoLabel: 'Salvo size this round:',
+    oppChoosing: 'Opponent is choosing salvo size…',
+    oppShooting: 'Opponent is shooting…',
+    imReady: "I'm Ready",
+    passToP2: 'Pass the device to <b>Player 2</b>',
+    screenCovered: 'Screen covered<small>Tap below to continue</small>',
+    overWin: 'Victory!',
+    overWinSub: 'You sank all five enemy ships',
+    overLose: 'Fleet Destroyed…',
+    overLoseSub: 'All five of your ships have been sunk',
+    playAgain: 'Play Again',
+    hotWinSuffix: ' Wins!',
+    hotWinSub: 'All five enemy ships have been sunk'
+  }
+};
+
+function tr(key){
+  return (DICT[LANG] && DICT[LANG][key]) || DICT.zh[key] || key;
+}
+function shipName(def){
+  return LANG === 'en' ? def.nameEn : def.name;
+}
+function applyLang(){
+  document.documentElement.lang = LANG === 'en' ? 'en' : 'zh-CN';
+  $$('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
+  $$('[data-i18n-placeholder]').forEach(el => { el.placeholder = tr(el.dataset.i18nPlaceholder); });
+  $('#btnLang').textContent = LANG === 'en' ? '中文' : 'EN';
+
+  if ($('#screen-place').classList.contains('active')){
+    updatePlaceTitle();
+    renderShipList();
+    renderPlace();
+    if (G.mode === 'online' && netState.sent) $('#btnStartPlace').textContent = tr('btnWaiting');
+    else $('#btnStartPlace').textContent = tr('btnStart');
+  }
+  if ($('#screen-battle').classList.contains('active')){
+    renderBattle();
+    renderActionBar();
+  }
+  if ($('#screen-over').classList.contains('active') && lastWinner != null){
+    setOverText(lastWinner);
+  }
+}
+
+/* =========================================================
+   常量
+   ========================================================= */
+const N = 15, NN = N * N;
+const DIRS = [[-1,0],[1,0],[0,-1],[0,1]];
+
+const SHIP_DEFS = [
+  { name:'战列舰', nameEn:'Battleship', w:4, h:1 },
+  { name:'战列舰', nameEn:'Battleship', w:4, h:1 },
+  { name:'巡洋舰', nameEn:'Cruiser',    w:3, h:1 },
+  { name:'驱逐舰', nameEn:'Destroyer',  w:2, h:2 },
+  { name:'潜艇',   nameEn:'Submarine',  w:2, h:1 },
+];
+
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+
+/* =========================================================
+   数据模型
+   ========================================================= */
+function makeSide(name){
+  return {
+    name,
+    ships: [],
+    occ: new Int16Array(NN).fill(-1),
+    incoming: new Uint8Array(NN),
+    target: new Uint8Array(NN),
+  };
+}
+
+function buildSide(name, placedList){
+  const side = makeSide(name);
+  placedList.forEach(p => {
+    const d = SHIP_DEFS[p.defIdx];
+    const w = p.dir === 0 ? d.w : d.h;
+    const h = p.dir === 0 ? d.h : d.w;
+    const cells = [];
+    for (let i = 0; i < h; i++)
+      for (let j = 0; j < w; j++)
+        cells.push((p.r + i) * N + (p.c + j));
+    const idx = side.ships.length;
+    side.ships.push({ name: shipName(d), size: cells.length, cells, hits: 0, sunk: false });
+    cells.forEach(c => side.occ[c] = idx);
+  });
+  return side;
+}
+
+function applyShot(side, idx){
+  if (side.incoming[idx] !== 0) return null;
+  const si = side.occ[idx];
+  if (si >= 0){
+    side.incoming[idx] = 2;
+    const ship = side.ships[si];
+    ship.hits++;
+    if (ship.hits === ship.size) ship.sunk = true;
+    return { hit:true, sunk:ship.sunk, shipName:ship.name };
+  }
+  side.incoming[idx] = 1;
+  return { hit:false };
+}
+
+function isDefeated(side){
+  return side.ships.length > 0 && side.ships.every(s => s.sunk);
+}
+
+/* =========================================================
+   全局状态
+   ========================================================= */
+const G = {
+  mode: null,
+  difficulty: 'medium',
+  sides: [null, null],
+  hotStage: 0,
+};
+
+let B = { first:0, phase:'choose', k:0, shooter:0, remaining:0 };
+let lastWinner = null;
+
+function viewSeat(){
+  if (G.mode === 'hotseat') return getActor();
+  return 0;
+}
+function getActor(){
+  return B.phase === 'choose' ? B.first : B.shooter;
+}
+function canAct(){
+  if (B.phase === 'over') return false;
+  if (G.mode === 'hotseat') return true;
+  return getActor() === 0;
+}
+function isAITurn(){
+  return G.mode === 'ai' && B.phase === 'shoot' && B.shooter === 1 && B.remaining > 0;
+}
+
+/* =========================================================
+   棋盘 DOM
+   ========================================================= */
+function buildBoard(el){
+  el.innerHTML = '';
+  const cells = new Array(NN);
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < NN; i++){
+    const d = document.createElement('div');
+    d.className = 'cell';
+    d.dataset.i = i;
+    cells[i] = d;
+    frag.appendChild(d);
+  }
+  el.appendChild(frag);
+  return cells;
+}
+
+let placeCells = null, leftCells = null, rightCells = null;
+const placeBoardEl = $('#placeBoard');
+const boardLeftEl  = $('#boardLeft');
+const boardRightEl = $('#boardRight');
+
+/* =========================================================
+   布阵逻辑
+   ========================================================= */
+let placed = [null, null, null, null, null];
+let placeSel = null;
+let placeDir = 0;
+let hoverIdx = null;
+
+function computeOcc(){
+  const occ = new Int16Array(NN).fill(-1);
+  placed.forEach((p, di) => {
+    if (!p) return;
+    const d = SHIP_DEFS[di];
+    const w = p.dir === 0 ? d.w : d.h;
+    const h = p.dir === 0 ? d.h : d.w;
+    for (let i = 0; i < h; i++)
+      for (let j = 0; j < w; j++)
+        occ[(p.r + i) * N + (p.c + j)] = di;
+  });
+  return occ;
+}
+
+function previewFor(defIdx, idx, dir, occ){
+  const r = (idx / N) | 0, c = idx % N;
+  const d = SHIP_DEFS[defIdx];
+  const w = dir === 0 ? d.w : d.h;
+  const h = dir === 0 ? d.h : d.w;
+  let rr = r, cc = c;
+  if (dir === 0){ if (cc + w > N) cc = N - w; }
+  else          { if (rr + h > N) rr = N - h; }
+  const cells = [];
+  let ok = true;
+  for (let i = 0; i < h; i++)
+    for (let j = 0; j < w; j++){
+      const k = (rr + i) * N + (cc + j);
+      cells.push(k);
+      if (occ[k] >= 0) ok = false;
+    }
+  return { cells, ok, r:rr, c:cc };
+}
+
+function renderPlace(){
+  if (!placeCells) return;
+  const occ = computeOcc();
+  let pvSet = null, pvOk = true;
+  if (hoverIdx != null && placeSel != null && !placed[placeSel]){
+    const pv = previewFor(placeSel, hoverIdx, placeDir, occ);
+    pvSet = new Set(pv.cells);
+    pvOk = pv.ok;
+  }
+  for (let i = 0; i < NN; i++){
+    let cls = 'cell';
+    if (occ[i] >= 0) cls += ' ship sc' + (occ[i] % 5);
+    if (pvSet && pvSet.has(i)) cls += pvOk ? ' pv-ok' : ' pv-bad';
+    placeCells[i].className = cls;
+  }
+}
+
+function renderShipList(){
+  const el = $('#shipList');
+  el.innerHTML = '';
+  SHIP_DEFS.forEach((d, i) => {
+    const div = document.createElement('div');
+    div.className = 'ship-item' + (placed[i] ? ' done' : '') + (placeSel === i ? ' sel' : '');
+    div.innerHTML = `<span class="si-name">${shipName(d)}</span>` +
+                    `<span class="si-size">${d.w}×${d.h}</span>` +
+                    (placed[i] ? `<span class="si-x">✕</span>` : '');
+    div.addEventListener('click', e => {
+      if (e.target.classList.contains('si-x')){
+        placed[i] = null;
+        placeSel = i;
+        renderPlace(); renderShipList(); updateStartBtn();
+        return;
+      }
+      if (placed[i]) return;
+      placeSel = i;
+      renderPlace(); renderShipList();
+    });
+    el.appendChild(div);
+  });
+}
+
+function updateStartBtn(){
+  $('#btnStartPlace').disabled = !placed.every(p => p);
+}
+
+function updatePlaceTitle(){
+  const el = $('#placeTitle');
+  if (G.mode === 'hotseat'){
+    el.textContent = G.hotStage === 0 ? tr('placeTitleP1') : tr('placeTitleP2');
+  } else {
+    el.textContent = tr('placeTitleYou');
+  }
+}
+
+function onPlaceClick(idx){
+  if (placeSel == null) return;
+  if (placed[placeSel]) return;
+  const occ = computeOcc();
+  const pv = previewFor(placeSel, idx, placeDir, occ);
+  if (!pv.ok) return;
+  placed[placeSel] = { defIdx: placeSel, r: pv.r, c: pv.c, dir: placeDir };
+  const next = placed.findIndex(p => !p);
+  placeSel = next >= 0 ? next : null;
+  renderPlace(); renderShipList(); updateStartBtn();
+}
+
+function rotateShip(){
+  placeDir = placeDir === 0 ? 1 : 0;
+  renderPlace();
+}
+
+function randomPlace(){
+  placed = [null, null, null, null, null];
+  for (let i = 0; i < SHIP_DEFS.length; i++){
+    let tries = 0;
+    while (tries++ < 800){
+      const d = SHIP_DEFS[i];
+      const dir = Math.random() < 0.5 ? 0 : 1;
+      const w = dir === 0 ? d.w : d.h;
+      const h = dir === 0 ? d.h : d.w;
+      const r = Math.floor(Math.random() * (N - h + 1));
+      const c = Math.floor(Math.random() * (N - w + 1));
+      const occ = computeOcc();
+      let ok = true;
+      for (let a = 0; a < h && ok; a++)
+        for (let b = 0; b < w; b++)
+          if (occ[(r + a) * N + c + b] >= 0){ ok = false; break; }
+      if (ok){ placed[i] = { defIdx:i, r, c, dir }; break; }
+    }
+  }
+  placeSel = null;
+  renderPlace(); renderShipList(); updateStartBtn();
+}
+
+function resetPlace(){
+  placed = [null, null, null, null, null];
+  placeSel = 0; placeDir = 0; hoverIdx = null;
+  renderPlace(); renderShipList(); updateStartBtn();
+}
+
+/* =========================================================
+   界面切换
+   ========================================================= */
+function show(id){
+  $$('.screen').forEach(e => e.classList.toggle('active', e.id === id));
+}
+
+/* =========================================================
+   布阵界面事件
+   ========================================================= */
+placeBoardEl.addEventListener('click', e => {
+  const c = e.target.closest('.cell'); if (!c) return;
+  onPlaceClick(+c.dataset.i);
+});
+placeBoardEl.addEventListener('contextmenu', e => { e.preventDefault(); rotateShip(); });
+placeBoardEl.addEventListener('mousemove', e => {
+  const c = e.target.closest('.cell');
+  const idx = c ? +c.dataset.i : null;
+  if (idx !== hoverIdx){ hoverIdx = idx; renderPlace(); }
+});
+placeBoardEl.addEventListener('mouseleave', () => { hoverIdx = null; renderPlace(); });
+
+$('#btnRotate').addEventListener('click', rotateShip);
+$('#btnRandom').addEventListener('click', randomPlace);
+$('#btnClear').addEventListener('click', resetPlace);
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'r' || e.key === 'R'){
+    if ($('#screen-place').classList.contains('active')) rotateShip();
+  }
+});
+
+/* =========================================================
+   语言切换（重要修复：JS 绑定 + 防抖）
+   ========================================================= */
+let langBusy = false;
+function toggleLang(){
+  if (langBusy) return;
+  langBusy = true;
+  setTimeout(() => { langBusy = false; }, 200);
+  LANG = LANG === 'zh' ? 'en' : 'zh';
+  try { localStorage.setItem('bs_lang', LANG); } catch(e) {}
+  applyLang();
+}
+$('#btnLang').addEventListener('click', toggleLang);
+
+/* =========================================================
+   开始游戏入口
+   ========================================================= */
+function enterPlace(){
+  resetPlace();
+  updatePlaceTitle();
+  $('#btnStartPlace').textContent = tr('btnStart');
+  show('screen-place');
+}
+
+$('#btnAI').addEventListener('click', () => {
+  G.mode = 'ai';
+  $('#panelAI').classList.toggle('hidden');
+  $('#panelNet').classList.add('hidden');
+  $('#placeTitle').textContent = tr('placeTitleYou');
+});
+$$('[data-diff]').forEach(b => {
+  b.addEventListener('click', () => {
+    G.difficulty = b.dataset.diff;
+    G.sides = [null, null];
+    enterPlace();
+  });
+});
+
+$('#btnHot').addEventListener('click', () => {
+  G.mode = 'hotseat';
+  G.sides = [null, null];
+  G.hotStage = 0;
+  enterPlace();
+});
+
+$('#btnNet').addEventListener('click', () => {
+  $('#panelNet').classList.toggle('hidden');
+  $('#panelAI').classList.add('hidden');
+});
+
+/* =========================================================
+   联机（PeerJS）
+   ========================================================= */
+let peer = null, conn = null;
+let netState = { sent:false, got:false, isHost:false, started:false, foeFleet:null };
+
+function genCode(){
+  const s = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let r = '';
+  for (let i = 0; i < 5; i++) r += s[Math.floor(Math.random() * s.length)];
+  return r;
+}
+
+function startHost(){
+  if (!window.Peer){ alert('联机服务不可用（PeerJS 加载失败），请检查网络后重试'); return; }
+  const code = genCode();
+  $('#hostInfo').innerHTML = '正在创建房间…';
+  try {
+    peer = new Peer('bs15_' + code, { debug: 0 });
+  } catch(e){ $('#hostInfo').textContent = '创建失败'; return; }
+
+  peer.on('open', () => {
+    $('#hostInfo').innerHTML = `房间号：<b>${code}</b><br><small>把房间号告诉对手，等待加入…</small>`;
+    netState.isHost = true;
+  });
+  peer.on('connection', c => {
+    conn = c;
+    bindConn();
+  });
+  peer.on('error', e => {
+    if (e.type === 'unavailable-id'){
+      try { peer.destroy(); } catch(_){}
+      setTimeout(startHost, 60);
+    } else {
+      $('#hostInfo').textContent = '连接错误：' + e.type;
+    }
+  });
+}
+
+function startJoin(){
+  const code = ($('#roomInput').value || '').trim().toUpperCase();
+  if (code.length < 4){ alert('请输入正确的房间号'); return; }
+  if (!window.Peer){ alert('联机服务不可用（PeerJS 加载失败）'); return; }
+  netState.isHost = false;
+  $('#hostInfo').textContent = '正在连接…';
+  peer = new Peer({ debug: 0 });
+  peer.on('open', () => {
+    conn = peer.connect('bs15_' + code, { reliable: true });
+    bindConn();
+  });
+  peer.on('error', e => {
+    $('#hostInfo').textContent = '连接失败：' + e.type;
+  });
+}
+
+function bindConn(){
+  conn.on('open', () => {
+    G.mode = 'online';
+    G.sides = [null, null];
+    enterPlace();
+  });
+  conn.on('data', onNetData);
+  conn.on('close', () => { alert('对手已断开连接'); });
+  conn.on('error', e => console.warn('conn error', e));
+}
+
+function onNetData(msg){
+  switch (msg.t){
+    case 'fleet':
+      netState.got = true;
+      netState.foeFleet = msg.ships;
+      netCheckStart();
+      break;
+
+    case 'start':
+      B = { first: 1 - msg.first, phase:'choose', k:0, shooter:0, remaining:0 };
+      G.sides[0].target = new Uint8Array(NN);
+      B.shooter = B.first;
+      show('screen-battle');
+      renderBattle(); renderActionBar();
+      break;
+
+    case 'k':
+      B.k = msg.k;
+      B.phase = 'shoot';
+      B.shooter = B.first;
+      B.remaining = msg.k;
+      renderBattle(); renderActionBar();
+      break;
+
+    case 'shot': {
+      const idx = msg.idx;
+      const res = applyShot(G.sides[0], idx);
+      const dead = isDefeated(G.sides[0]);
+      conn.send({ t:'res', idx, hit: !!(res && res.hit), dead });
+      renderBattle();
+      if (dead) endGame(1);
+      break;
+    }
+
+    case 'res':
+      G.sides[0].target[msg.idx] = msg.hit ? 2 : 1;
+      renderBattle();
+      if (msg.dead){ endGame(0); return; }
+      afterShots();
+      break;
+
+    case 'kdone':
+      B.shooter = 1 - B.first;
+      B.remaining = B.k;
+      renderBattle(); renderActionBar();
+      break;
+
+    case 'roundEnd':
+      B.first = 1 - B.first;
+      B.phase = 'choose';
+      B.shooter = B.first;
+      B.remaining = 0;
+      renderBattle(); renderActionBar();
+      break;
+  }
+}
+
+function netCheckStart(){
+  if (!netState.isHost) return;
+  if (netState.sent && netState.got && !netState.started){
+    netState.started = true;
+    const first = Math.random() < 0.5 ? 0 : 1;
+    conn.send({ t:'start', first });
+    B = { first, phase:'choose', k:0, shooter:0, remaining:0 };
+    G.sides[0].target = new Uint8Array(NN);
+    B.shooter = B.first;
+    show('screen-battle');
+    renderBattle(); renderActionBar();
+  }
+}
+
+$('#btnHost').addEventListener('click', startHost);
+$('#btnJoin').addEventListener('click', startJoin);
+
+/* =========================================================
+   「开始战斗」按钮
+   ========================================================= */
+$('#btnStartPlace').addEventListener('click', () => {
+  if (G.mode === 'ai'){
+    G.sides[0] = buildSide('你', placed.map(p => p));
+
+    const aiPlaced = [];
+    for (let i = 0; i < SHIP_DEFS.length; i++){
+      const d = SHIP_DEFS[i];
+      let ok = false, p = null, tries = 0;
+      const occTmp = new Int16Array(NN).fill(-1);
+      aiPlaced.forEach((q, qi) => {
+        const dd = SHIP_DEFS[qi];
+        const ww = q.dir === 0 ? dd.w : dd.h;
+        const hh = q.dir === 0 ? dd.h : dd.w;
+        for (let a = 0; a < hh; a++)
+          for (let b = 0; b < ww; b++) occTmp[(q.r + a) * N + q.c + b] = qi;
+      });
+      while (tries++ < 900 && !ok){
+        const dir = Math.random() < 0.5 ? 0 : 1;
+        const w = dir === 0 ? d.w : d.h;
+        const h = dir === 0 ? d.h : d.w;
+        const r = Math.floor(Math.random() * (N - h + 1));
+        const c = Math.floor(Math.random() * (N - w + 1));
+        let good = true;
+        for (let a = 0; a < h && good; a++)
+          for (let b = 0; b < w; b++)
+            if (occTmp[(r + a) * N + c + b] >= 0){ good = false; break; }
+        if (good){ p = { defIdx:i, r, c, dir }; ok = true; }
+      }
+      aiPlaced.push(p || { defIdx:i, r:0, c:i, dir:0 });
+    }
+    G.sides[1] = buildSide('电脑', aiPlaced);
+    G.sides[0].target = new Uint8Array(NN);
+    G.sides[1].target = new Uint8Array(NN);
+    B = { first: Math.random() < 0.5 ? 0 : 1, phase:'choose', k:0, shooter:0, remaining:0 };
+    B.shooter = B.first;
+    show('screen-battle');
+    renderBattle(); renderActionBar();
+    maybeAIAction();
+    return;
+  }
+
+  if (G.mode === 'hotseat'){
+    if (G.hotStage === 0){
+      G.sides[0] = buildSide('玩家 1', placed.map(p => p));
+      G.sides[0].target = new Uint8Array(NN);
+      G.hotStage = 1;
+      showCover(tr('passToP2'), () => {
+        updatePlaceTitle();
+        resetPlace();
+        show('screen-place');
+      });
+      return;
+    } else {
+      G.sides[1] = buildSide('玩家 2', placed.map(p => p));
+      G.sides[1].target = new Uint8Array(NN);
+      B = { first: Math.random() < 0.5 ? 0 : 1, phase:'choose', k:0, shooter:0, remaining:0 };
+      B.shooter = B.first;
+      show('screen-battle');
+      renderBattle(); renderActionBar();
+      return;
+    }
+  }
+
+  if (G.mode === 'online'){
+    G.sides[0] = buildSide('我', placed.map(p => p));
+    G.sides[0].target = new Uint8Array(NN);
+    G.sides[1] = makeSide('对手');
+    if (conn && conn.open){
+      conn.send({ t:'fleet', ships: placed.map(p => ({ r:p.r, c:p.c, dir:p.dir })) });
+      netState.sent = true;
+      $('#btnStartPlace').disabled = true;
+      $('#btnStartPlace').textContent = tr('btnWaiting');
+      netCheckStart();
+    }
+    return;
+  }
+});
+
+/* =========================================================
+   遮罩
+   ========================================================= */
+function showCover(html, cb){
+  const el = $('#cover');
+  el.innerHTML = `<div>${html}</div><button class="btn primary big" type="button">${tr('imReady')}</button>`;
+  el.classList.add('active');
+  el.querySelector('button').addEventListener('click', () => {
+    el.classList.remove('active');
+    if (cb) cb();
+  });
+}
+$('#btnCover').addEventListener('click', () => {
+  showCover(tr('screenCovered'));
+});
+
+/* =========================================================
+   战斗渲染
+   ========================================================= */
+function renderBattle(){
+  if (!G.sides[0] || !G.sides[1]) return;
+  const actor = getActor();
+  const leftIdx = (G.mode === 'hotseat') ? actor : 0;
+  const L = G.sides[leftIdx];
+
+  for (let i = 0; i < NN; i++){
+    let cls = 'cell';
+    if (L.occ[i] >= 0) cls += ' ship sc' + (L.occ[i] % 5);
+    const inc = L.incoming[i];
+    if (inc === 2) cls += ' hit';
+    else if (inc === 1) cls += ' miss';
+    leftCells[i].className = cls;
+  }
+
+  for (let i = 0; i < NN; i++){
+    let cls = 'cell';
+    const t = L.target[i];
+    if (t === 2) cls += ' hit';
+    else if (t === 1) cls += ' miss';
+    rightCells[i].className = cls;
+  }
+
+  updateBoardTitles();
+  updateBanner();
+}
+
+function updateBoardTitles(){
+  const actor = getActor();
+  const leftIdx = (G.mode === 'hotseat') ? actor : 0;
+  if (G.mode === 'hotseat'){
+    $('#leftTitle').textContent = LANG === 'en'
+      ? `Player ${leftIdx + 1}'s Fleet`
+      : `玩家 ${leftIdx + 1} 的海域`;
+  } else {
+    $('#leftTitle').textContent = tr('leftYour');
+  }
+  $('#rightTitle').textContent = tr('rightEnemy');
+}
+
+function updateBanner(){
+  const b = $('#turnBanner');
+  const actor = getActor();
+  const isMine = (G.mode === 'hotseat') ? true : (actor === 0);
+
+  if (B.phase === 'over'){
+    b.textContent = LANG === 'en' ? 'Battle over' : '战斗结束';
+    return;
+  }
+  b.classList.toggle('hot', isMine);
+
+  if (G.mode === 'hotseat'){
+    const name = LANG === 'en' ? `Player ${actor + 1}` : `玩家 ${actor + 1}`;
+    if (B.phase === 'choose'){
+      b.innerHTML = LANG === 'en'
+        ? `${name}'s turn · choose salvo size`
+        : `轮到 <b>${name}</b> · 选择齐射数量`;
+    } else {
+      b.innerHTML = LANG === 'en'
+        ? `${name}'s turn · ${B.remaining} shots left`
+        : `轮到 <b>${name}</b> · 射击中（剩余 ${B.remaining} 发）`;
+    }
+    return;
+  }
+
+  if (B.phase === 'choose'){
+    b.innerHTML = B.first === 0
+      ? (LANG === 'en' ? 'Your turn · choose salvo size' : '你的回合 · 请选择齐射数量')
+      : (LANG === 'en' ? 'Opponent is choosing salvo size…' : '对手正在选择齐射数量…');
+  } else {
+    const who = B.shooter === 0
+      ? (LANG === 'en' ? 'Your turn · ' : '你的回合 · ')
+      : (LANG === 'en' ? "Opponent's turn · " : '对手回合 · ');
+    b.innerHTML = who + (LANG === 'en' ? `${B.remaining} shots left` : `剩余 ${B.remaining} 发`);
+  }
+}
+
+function renderActionBar(){
+  const bar = $('#actionBar');
+  bar.innerHTML = '';
+  if (B.phase === 'over') return;
+
+  if (B.phase === 'choose'){
+    if (canAct()){
+      const label = document.createElement('div');
+      label.className = 'bar-label';
+      label.textContent = tr('salvoLabel');
+      bar.appendChild(label);
+      for (let k = 1; k <= 5; k++){
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn kbtn';
+        btn.textContent = LANG === 'en' ? `${k} shot${k > 1 ? 's' : ''}` : `${k} 发`;
+        btn.addEventListener('click', () => chooseK(k));
+        bar.appendChild(btn);
+      }
+    } else {
+      bar.innerHTML = `<div class="bar-label">${tr('oppChoosing')}</div>`;
+    }
+  } else if (B.phase === 'shoot'){
+    if (canAct()){
+      bar.innerHTML = LANG === 'en'
+        ? `<div class="bar-label">Click <b>Enemy Waters</b> to fire · <b style="color:#ffd479">${B.remaining}</b> shots left</div>`
+        : `<div class="bar-label">点击「敌方海域」开火 · 剩余 <b style="color:#ffd479">${B.remaining}</b> 发</div>`;
+    } else {
+      bar.innerHTML = `<div class="bar-label">${tr('oppShooting')}</div>`;
+    }
+  }
+}
+
+/* =========================================================
+   回合流程
+   ========================================================= */
+function chooseK(k){
+  if (B.phase !== 'choose') return;
+  B.k = k;
+  B.phase = 'shoot';
+  B.shooter = B.first;
+  B.remaining = k;
+  if (G.mode === 'online' && B.first === 0 && conn && conn.open){
+    conn.send({ t:'k', k });
+  }
+  renderBattle(); renderActionBar();
+  if (isAITurn()) aiShoot();
+}
+
+function resolveShot(shooterSeat, targetSeat, idx){
+  const res = applyShot(G.sides[targetSeat], idx);
+  if (!res) return null;
+  G.sides[shooterSeat].target[idx] = res.hit ? 2 : 1;
+  return res;
+}
+
+function humanShoot(idx){
+  if (B.phase !== 'shoot' || B.remaining <= 0) return;
+  const vs = viewSeat();
+  if (B.shooter !== vs) return;
+  if (!canAct()) return;
+
+  const t = G.sides[vs].target;
+  if (t[idx] !== 0) return;
+
+  if (G.mode === 'online'){
+    if (!conn || !conn.open) return;
+    conn.send({ t:'shot', idx });
+    B.remaining--;
+    renderBattle(); renderActionBar();
+    return;
+  }
+
+  const res = resolveShot(vs, 1 - vs, idx);
+  if (!res) return;
+  B.remaining--;
+  renderBattle();
+  if (isDefeated(G.sides[1 - vs])){ endGame(vs); return; }
+  afterShots();
+}
+
+function afterShots(){
+  if (B.phase === 'over') return;
+  if (B.remaining > 0){
+    renderActionBar();
+    if (isAITurn()) aiShoot();
+    return;
+  }
+
+  if (B.shooter === B.first){
+    B.shooter = 1 - B.first;
+    B.remaining = B.k;
+    if (G.mode === 'online' && conn && conn.open) conn.send({ t:'kdone' });
+  } else {
+    B.first = 1 - B.first;
+    B.phase = 'choose';
+    B.shooter = B.first;
+    B.remaining = 0;
+    if (G.mode === 'online' && conn && conn.open) conn.send({ t:'roundEnd' });
+  }
+  renderBattle(); renderActionBar();
+  if (isAITurn()) aiShoot();
+  else if (B.phase === 'choose') maybeAIAction();
+}
+
+/* =========================================================
+   敌方海域点击
+   ========================================================= */
+boardRightEl.addEventListener('click', e => {
+  const c = e.target.closest('.cell'); if (!c) return;
+  if (B.phase !== 'shoot') return;
+  if (B.remaining <= 0) return;
+  if (!canAct()) return;
+  humanShoot(+c.dataset.i);
+});
+
+/* =========================================================
+   AI
+   ========================================================= */
+let aiChoosing = false;
+
+function maybeAIAction(){
+  if (G.mode !== 'ai') return;
+  if (B.phase === 'choose' && B.first === 1){
+    if (aiChoosing) return;
+    aiChoosing = true;
+    setTimeout(() => { aiChoosing = false; aiChooseK(); }, 700);
+  } else if (B.phase === 'shoot' && B.shooter === 1){
+    aiShoot();
+  }
+}
+
+function aiChooseK(){
+  if (G.mode !== 'ai' || B.phase !== 'choose' || B.first !== 1) return;
+  let k;
+  if (G.difficulty === 'easy')        k = 1 + Math.floor(Math.random() * 3);
+  else if (G.difficulty === 'medium') k = 2 + Math.floor(Math.random() * 3);
+  else                                k = 3 + Math.floor(Math.random() * 3);
+  chooseK(k);
+}
+
+function aiShoot(){
+  if (G.mode !== 'ai') return;
+  if (B.phase !== 'shoot' || B.shooter !== 1 || B.remaining <= 0) return;
+  setTimeout(() => {
+    if (B.phase !== 'shoot' || B.shooter !== 1 || B.remaining <= 0) return;
+    const idx = aiPick();
+    if (idx == null) return;
+    const res = resolveShot(1, 0, idx);
+    if (!res) return;
+    B.remaining--;
+    renderBattle(); renderActionBar();
+    if (isDefeated(G.sides[0])){ endGame(1); return; }
+    afterShots();
+  }, 400);
+}
+
+function aiPick(){
+  const t = G.sides[1].target;
+  if (G.difficulty === 'easy'){
+    const free = [];
+    for (let i = 0; i < NN; i++) if (t[i] === 0) free.push(i);
+    return free.length ? free[Math.floor(Math.random() * free.length)] : null;
+  }
+  if (G.difficulty === 'medium'){
+    const cands = [];
+    for (let i = 0; i < NN; i++){
+      if (t[i] !== 2) continue;
+      const r = (i / N) | 0, c = i % N;
+      for (const [dr, dc] of DIRS){
+        const nr = r + dr, nc = c + dc;
+        if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
+        const j = nr * N + nc;
+        if (t[j] === 0) cands.push(j);
+      }
+    }
+    if (cands.length) return cands[Math.floor(Math.random() * cands.length)];
+    const free = [];
+    for (let i = 0; i < NN; i++) if (t[i] === 0) free.push(i);
+    return free.length ? free[Math.floor(Math.random() * free.length)] : null;
+  }
+  return aiHardPick();
+}
+
+function aiHardPick(){
+  const t = G.sides[1].target;
+
+  const cands = new Map();
+  for (let i = 0; i < NN; i++){
+    if (t[i] !== 2) continue;
+    const r = (i / N) | 0, c = i % N;
+
+    let hasFree = false;
+    for (const [dr, dc] of DIRS){
+      const nr = r + dr, nc = c + dc;
+      if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
+      if (t[nr * N + nc] === 0){ hasFree = true; break; }
+    }
+    if (!hasFree) continue;
+
+    const hLine = (c > 0 && t[i - 1] === 2) || (c < N - 1 && t[i + 1] === 2);
+    const vLine = (r > 0 && t[i - N] === 2) || (r < N - 1 && t[i + N] === 2);
+
+    let dirs = DIRS;
+    let score = 6;
+    if (hLine && !vLine){ dirs = [[0, -1], [0, 1]]; score = 14; }
+    else if (vLine && !hLine){ dirs = [[-1, 0], [1, 0]]; score = 14; }
+    else if (hLine && vLine){ score = 10; }
+
+    for (const [dr, dc] of dirs){
+      const nr = r + dr, nc = c + dc;
+      if (nr < 0 || nr >= N || nc < 0 || nc >= N) continue;
+      const j = nr * N + nc;
+      if (t[j] !== 0) continue;
+      cands.set(j, (cands.get(j) || 0) + score);
+    }
+  }
+
+  if (cands.size){
+    let bs = -1, ties = [];
+    for (const [k, v] of cands){
+      if (v > bs){ bs = v; ties = [k]; }
+      else if (v === bs) ties.push(k);
+    }
+    return ties[Math.floor(Math.random() * ties.length)];
+  }
+
+  const scores = new Float32Array(NN);
+  for (const def of SHIP_DEFS){
+    const dirs = (def.w === def.h) ? [0] : [0, 1];
+    for (const d of dirs){
+      const w = d === 0 ? def.w : def.h;
+      const h = d === 0 ? def.h : def.w;
+      for (let r = 0; r + h <= N; r++){
+        for (let c = 0; c + w <= N; c++){
+          let ok = true;
+          for (let a = 0; a < h && ok; a++)
+            for (let b = 0; b < w; b++)
+              if (t[(r + a) * N + c + b] !== 0){ ok = false; break; }
+          if (!ok) continue;
+          for (let a = 0; a < h; a++)
+            for (let b = 0; b < w; b++)
+              scores[(r + a) * N + c + b] += 1;
+        }
+      }
+    }
+  }
+
+  let best = -1, list = [];
+  for (let i = 0; i < NN; i++){
+    if (t[i] !== 0) continue;
+    if (scores[i] > best){ best = scores[i]; list = [i]; }
+    else if (scores[i] === best) list.push(i);
+  }
+  return list.length ? list[Math.floor(Math.random() * list.length)] : null;
+}
+
+/* =========================================================
+   结束
+   ========================================================= */
+function setOverText(winnerSeat){
+  if (G.mode === 'hotseat'){
+    const name = LANG === 'en' ? `Player ${winnerSeat + 1}` : `玩家 ${winnerSeat + 1}`;
+    $('#overTitle').textContent = name + tr('hotWinSuffix');
+    $('#overSub').textContent = tr('hotWinSub');
+  } else {
+    if (winnerSeat === 0){
+      $('#overTitle').textContent = tr('overWin');
+      $('#overSub').textContent = tr('overWinSub');
+    } else {
+      $('#overTitle').textContent = tr('overLose');
+      $('#overSub').textContent = tr('overLoseSub');
+    }
+  }
+}
+
+function endGame(winnerSeat){
+  B.phase = 'over';
+  lastWinner = winnerSeat;
+  setOverText(winnerSeat);
+  renderBattle();
+  renderActionBar();
+  setTimeout(() => show('screen-over'), 450);
+}
+
+/* =========================================================
+   重开（重要修复：不依赖 location.reload）
+   ========================================================= */
+function resetGame(){
+  aiChoosing = false;
+
+  if (conn){ try { conn.close(); } catch(e){} conn = null; }
+  if (peer){ try { peer.destroy(); } catch(e){} peer = null; }
+
+  G.mode = null;
+  G.difficulty = 'medium';
+  G.sides = [null, null];
+  G.hotStage = 0;
+
+  B = { first:0, phase:'choose', k:0, shooter:0, remaining:0 };
+  lastWinner = null;
+
+  netState = { sent:false, got:false, isHost:false, started:false, foeFleet:null };
+
+  resetPlace();
+
+  const cover = $('#cover');
+  cover.classList.remove('active');
+  cover.innerHTML = '';
+
+  $('#panelAI').classList.add('hidden');
+  $('#panelNet').classList.add('hidden');
+  $('#hostInfo').innerHTML = '';
+  $('#btnStartPlace').disabled = true;
+  $('#btnStartPlace').textContent = tr('btnStart');
+
+  show('screen-menu');
+  applyLang();
+}
+
+$('#btnPlayAgain').addEventListener('click', resetGame);
+
+/* =========================================================
+   初始化
+   ========================================================= */
+placeCells = buildBoard(placeBoardEl);
+leftCells  = buildBoard(boardLeftEl);
+rightCells = buildBoard(boardRightEl);
+
+$('#panelAI').classList.add('hidden');
+$('#panelNet').classList.add('hidden');
+
+applyLang();
+</script>
+</body>
+</html>
